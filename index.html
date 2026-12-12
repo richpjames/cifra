@@ -327,7 +327,7 @@
     <button id="edClose" class="btn icon" title="Close"></button>
     <button id="edRender" class="btn primary">Render <kbd>⌘↵</kbd></button>
   </div>
-  <textarea id="edText" spellcheck="false" placeholder="Paste a tab, or a link to one (ultimate-guitar.com…)…"></textarea>
+  <textarea id="edText" spellcheck="false" placeholder="Paste a tab, or a link to one (ultimate-guitar.com, cifraclub.com…)…"></textarea>
 </div>
 
 <div id="library" hidden>
@@ -1263,10 +1263,50 @@ function tabFromPairedDivs(doc){
   }
   return lines.length>=3?lines.join('\n'):null;
 }
+/* Cifra Club renders its chord-over-lyric chart inside a <pre data-chord-content>
+   whose lines are split into <div>s, chords as <b data-chord-name>. Pull the
+   text back out line-by-line (textContent on the divs, or on the whole pre
+   otherwise) so the normal parser can read chord lines above lyric lines. */
+function tabFromCifraClub(doc){
+  const modern=doc.querySelector('pre[data-chord-content]');
+  let pre=null, lines=null;
+  if(modern){
+    const divs=Array.from(modern.children).filter(n=>n.tagName==='DIV'||n.tagName==='P');
+    pre=modern;
+    lines=divs.length?divs.map(n=>String(n.textContent||'')):[String(modern.textContent||'')];
+  } else {
+    const legacy=doc.querySelector('.cifra_cnt pre, .cifra-conteudo pre, pre.cifra');
+    if(legacy&&(legacy.textContent||'').trim().length>200){pre=legacy;lines=[String(legacy.textContent||'')];}
+  }
+  if(!pre||!lines)return null;
+  const text=lines
+    .map(l=>l.replace(/\u200B/g,'').replace(/\s+$/,''))
+    .join('\n')
+    .replace(/\n{3,}/g,'\n\n')
+    .trim();
+  if(!text||text.length<40)return null;
+  /* metadata from the page (best-effort) */
+  const title=(doc.querySelector('h1')||{}).textContent||'';
+  let artist='';
+  const ttitle=doc.title||'';
+  const tm=ttitle.match(/\((?:acordes|letra|tab)\)\s*-\s*(.+?)\s*-\s*Cifra Club/i)
+           || ttitle.match(/-\s*(.+?)\s*-\s*Cifra Club/i);
+  if(tm)artist=tm[1].trim();
+  const km=(doc.body&&doc.body.textContent||'').match(/Tom\s*:\s*([A-G][#b]?)/i);
+  let head='';
+  if(title.trim())head+='Song title: '+title.trim()+'\n';
+  if(artist)head+='Composition: '+artist+'\n';
+  if(km)head+='Tune: '+km[1]+'\n';
+  if(head)head+='\n';
+  return head+text;
+}
+
 function tabFromHtml(html){
   const doc=new DOMParser().parseFromString(html,'text/html');
   const ug=tabFromUG(doc);
   if(ug!=null)return ug;
+  const cc=tabFromCifraClub(doc);
+  if(cc!=null)return cc;
   /* plain-text tab pages keep the tab in a <pre> */
   const pre=[...doc.querySelectorAll('pre')].filter(p=>p.textContent.trim().length>200)
     .sort((a,b)=>b.textContent.length-a.textContent.length)[0];

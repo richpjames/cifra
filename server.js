@@ -78,7 +78,20 @@ const byId=id=>db.prepare(`SELECT ${FIELDS} FROM songs WHERE id=?`).get(id);
 /* Page fetch for "paste a URL" tab import. Browsers can't scrape cross-origin,
    so the server fetches the page and hands the HTML (minus scripts/styles) to
    the client, which knows how to parse it. */
-const FETCH_UA='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+const FETCH_UA='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+const FETCH_HEADERS={
+  'User-Agent':FETCH_UA,
+  'Accept':'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+  'Accept-Language':'pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7',
+  'Sec-Ch-Ua':'"Chromium";v="130", "Google Chrome";v="130"',
+  'Sec-Ch-Ua-Mobile':'?0',
+  'Sec-Ch-Ua-Platform':'"macOS"',
+  'Sec-Fetch-Dest':'document',
+  'Sec-Fetch-Mode':'navigate',
+  'Sec-Fetch-Site':'none',
+  'Sec-Fetch-User':'?1',
+  'Upgrade-Insecure-Requests':'1'
+};
 const IMPORT_CAP=5*1024*1024;
 async function handleImport(req,res){
   let target;
@@ -89,7 +102,7 @@ async function handleImport(req,res){
   }catch(e){return sendJSON(res,400,{error:'url must be http(s)'});}
   try{
     const r=await fetch(target,{
-      headers:{'User-Agent':FETCH_UA,'Accept':'text/html'},
+      headers:FETCH_HEADERS,
       redirect:'follow',signal:AbortSignal.timeout(10000)
     });
     /* read up to IMPORT_CAP, then drop the rest */
