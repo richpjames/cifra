@@ -85,8 +85,9 @@ jobs:
               status=$(jq -r '.status // (if .message then "error: \(.message)" else empty end)' \
                 <<<"$body" 2>/dev/null) || status=""
               case "$status" in
-                done)
-                  echo "Deployment $uuid: done"
+                # Coolify v4 reports success as "finished"; older builds said "done".
+                done|finished)
+                  echo "Deployment $uuid: $status"
                   break
                   ;;
                 failed|cancelled)
