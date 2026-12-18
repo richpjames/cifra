@@ -21,8 +21,9 @@ node server.js
 This serves the site **and** a SQLite-backed song library (`cifra.db`), shared
 by every browser and machine that can reach the server — plus a `/api/import`
 endpoint, so you can paste a **link** to a tab page (Ultimate Guitar, …) in
-the editor and have the server fetch and extract it for you. Needs Node 22+;
-zero dependencies.
+the editor and have the server fetch and extract it for you. The **+** button
+(top bar or Library) does it in one step: drop a link, and the song is
+imported, rendered, and saved to the library. Needs Node 22+; zero dependencies.
 
 Any plain static server works too — the site is fully functional, but the
 library then stays in each browser's IndexedDB instead of syncing:
@@ -59,11 +60,14 @@ python3 -m http.server 8765
 Extras: transpose ±11 (also `[` / `]` keys), auto-scroll (Space, adjustable
 speed), text size, light/dark, copy-as-text, print stylesheet, and a share
 link that encodes the whole tab in the URL. The current tab is remembered in
-`localStorage`. The Library keeps a song collection with save / load /
-delete: served by `server.js` it lives in SQLite on the server (one library,
-every device, optional access key); on static hosting it stays in the
-browser's IndexedDB. Saving a song you already saved updates it instead of
-duplicating; delete has a two-click confirm.
+`localStorage`. The Library keeps a song collection with add-from-link /
+save / load / delete: hit **+** (top bar or Library header), paste or drop a
+tab-page link, and the song is fetched, rendered, and saved in one step
+(re-importing the same tab updates it instead of duplicating). Served by
+`server.js` the library lives in SQLite on the server (one library, every
+device, optional access key); on static hosting it stays in the browser's
+IndexedDB. Saving a song you already saved updates it instead of duplicating;
+delete has a two-click confirm.
 
 ## Notes
 
