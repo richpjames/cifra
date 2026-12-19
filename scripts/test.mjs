@@ -76,4 +76,28 @@ console.log(`transpose: ${TP.length} spot checks`);
   console.log('share links: base64url + legacy round-trip checked');
 }
 
+/* 6. "add from link": a dropped/pasted uri-list resolves to its first bare
+      http(s) URL (comments and extra lines skipped, non-links rejected) */
+{
+  const seg = html.slice(html.indexOf('const isHttpUrl'), html.indexOf('function tabFromUG'));
+  const uctx = { console };
+  vm.createContext(uctx);
+  vm.runInContext(seg + '\n;globalThis.__u={isHttpUrl,firstUrl};', uctx);
+  const { firstUrl } = uctx.__u;
+  const cases = [
+    ['https://www.cifraclub.com.br/caetano-veloso/terra/', 'https://www.cifraclub.com.br/caetano-veloso/terra/'],
+    ['# comment\r\nhttps://a.example/tab\r\nhttps://b.example', 'https://a.example/tab'],
+    ['  https://x.example/t  ', 'https://x.example/t'],
+    ['not a link', null],
+    ['ftp://x.example/t', null],
+    ['', null],
+    [null, null],
+  ];
+  for (const [input, want] of cases) {
+    const got = firstUrl(input);
+    if (got !== want) fail(`firstUrl(${JSON.stringify(input)}) = ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+  }
+  console.log(`add-from-link: ${cases.length} URL extraction checks`);
+}
+
 process.exit(failures ? (console.error(`${failures} FAILUR${failures === 1 ? 'E' : 'ES'}`), 1) : console.log('ALL CHECKS PASS'), 0);

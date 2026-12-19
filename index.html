@@ -69,6 +69,7 @@
   }
   .btn:hover{border-color:var(--line2);background:var(--bg2)}
   .btn:active{transform:translateY(1px)}
+  .btn:disabled{opacity:.6;cursor:default;transform:none}
   .btn.icon{padding:0;width:30px}
   .btn.icon svg{display:block}
   .btn.primary{background:var(--chord);border-color:transparent;color:#fff}
@@ -223,6 +224,23 @@
   }
   .lib-key:focus{border-color:var(--chord)}
 
+  /* add-from-link row (library) */
+  #addRow{width:100%;max-width:748px;margin:0 auto;padding:14px 18px 0}
+  .add-drop{
+    display:flex;gap:8px;padding:10px;
+    border:1.5px dashed var(--line2);border-radius:14px;background:var(--card);
+    transition:border-color .15s,background .15s;
+  }
+  #addRow.dragover .add-drop{border-color:var(--chord);background:var(--chord-soft)}
+  #addUrl{
+    flex:1;min-width:0;height:32px;padding:0 12px;
+    border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);outline:none;
+    font:500 13px/1 Inter,sans-serif;
+  }
+  #addUrl:focus{border-color:var(--chord)}
+  .add-msg{margin-top:8px;font-size:12px;color:var(--muted);line-height:1.5}
+  .add-msg.err{color:var(--chord)}
+
   /* ---------- toast ---------- */
   #toast{
     position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(16px);z-index:120;
@@ -239,6 +257,7 @@
     #miniTitle{display:none}
     .ed-hint{display:none}
     .lib-list{padding:14px 12px 30px}
+    #addRow{padding:12px 12px 0}
   }
 
   @media print{
@@ -280,6 +299,7 @@
     </div>
     <span class="sep"></span>
     <button id="themeBtn" class="btn icon" title="Toggle theme"></button>
+    <button id="addBtn"   class="btn icon" title="Add a song from a link"></button>
     <button id="libBtn"   class="btn icon" title="Song library"></button>
     <button id="editBtn"  class="btn icon" title="Edit / paste a tab"></button>
     <button id="copyBtn"  class="btn icon" title="Copy as plain text"></button>
@@ -335,8 +355,16 @@
     <span class="ed-title">Library</span>
     <span class="ed-hint" id="libHint">song library</span>
     <span class="ed-spacer"></span>
+    <button id="libAdd" class="btn" title="Add a song from a link">Add from link</button>
     <button id="libSave" class="btn primary">Save current song</button>
     <button id="libClose" class="btn icon" title="Close"></button>
+  </div>
+  <div id="addRow" hidden>
+    <div class="add-drop">
+      <input id="addUrl" type="url" placeholder="Paste or drop a link — ultimate-guitar.com, cifraclub.com…" autocomplete="off" spellcheck="false">
+      <button id="addGo" class="btn primary">Add</button>
+    </div>
+    <div class="add-msg" id="addMsg"></div>
   </div>
   <div id="libList" class="lib-list"></div>
 </div>
@@ -1221,6 +1249,15 @@ $('#edClear').addEventListener('click',()=>{edText.value='';edText.focus();});
 $('#edDemo').addEventListener('click',()=>{edText.value=DEMO;edText.focus();});
 /* ---------- import a tab by URL (needs the server for the cross-origin fetch) ---------- */
 const isHttpUrl=s=>/^https?:\/\/\S+$/i.test(s.trim());
+/* first bare http(s) link from dropped/pasted text — a uri-list can carry
+   several lines and # comments; take the first line that is a URL on its own */
+function firstUrl(text){
+  for(const line of String(text||'').split(/\r?\n/)){
+    const s=line.trim();
+    if(s&&!s.startsWith('#')&&isHttpUrl(s))return s;
+  }
+  return null;
+}
 /* Ultimate Guitar keeps the tab text in a js-store JSON attribute, marked up
    with [ch]…[/ch] chords inside [tab] blocks — strip the markup and the
    chord-over-lyric layout is already there. */
@@ -1427,9 +1464,80 @@ async function dbDel(id){
 
 const libPanel=$('#library'), libList=$('#libList');
 function openLibrary(){libPanel.hidden=false;refreshLib();}
-function closeLibrary(){libPanel.hidden=true;}
+function closeLibrary(){libPanel.hidden=true;closeAdd();}
 $('#libBtn').addEventListener('click',openLibrary);
 $('#libClose').addEventListener('click',closeLibrary);
+
+/* ---------- add a song from a link: import → render → save, in one step ---------- */
+const addRow=$('#addRow'), addUrl=$('#addUrl'), addGo=$('#addGo'), addMsg=$('#addMsg');
+const ADD_HINT='Drop a link to a tab page (Ultimate Guitar, Cifra Club…) — the server fetches it and saves the song to your library.';
+function setAddMsg(msg,isErr){addMsg.textContent=msg;addMsg.classList.toggle('err',!!isErr);}
+function openAdd(){
+  const wasOpen=!libPanel.hidden;
+  libPanel.hidden=false;
+  addRow.hidden=false;
+  addUrl.value=''; setAddMsg(ADD_HINT);
+  if(!wasOpen)refreshLib();
+  addUrl.focus();
+}
+function closeAdd(){addRow.hidden=true;addRow.classList.remove('dragover');setAddMsg('');}
+$('#addBtn').addEventListener('click',openAdd);
+$('#libAdd').addEventListener('click',openAdd);
+
+let adding=false;
+async function submitAdd(){
+  if(adding)return;
+  const val=addUrl.value.trim();
+  if(!isHttpUrl(val)){setAddMsg('That doesn\u2019t look like a link — paste an http(s) URL to a tab page.',true);addUrl.focus();return;}
+  adding=true; addGo.disabled=true; addGo.textContent='Adding…'; setAddMsg('');
+  try{
+    const text=await importTabFromUrl(val);
+    setDoc(text);
+    const meta=songMeta();
+    let id,updated=false;
+    try{
+      const songs=await dbAll();
+      const hit=songs.find(x=>x.raw===text);   /* same text twice → update, don't duplicate */
+      updated=!!hit;
+      const rec=hit||{};
+      rec.title=meta.title; rec.artist=meta.artist; rec.raw=text; rec.saved=Date.now();
+      id=await dbPut(rec);
+    }catch(err){
+      setAddMsg('Imported, but could not save — storage unavailable.',true);
+      return;
+    }
+    state.libId=id;
+    toast((updated?'Updated ':'Added ')+meta.title+' ✓');
+    closeAdd();
+    refreshLib();
+  }catch(e){
+    setAddMsg('Import failed — '+e.message,true);
+  }finally{
+    adding=false; addGo.disabled=false; addGo.textContent='Add';
+  }
+}
+addGo.addEventListener('click',submitAdd);
+addUrl.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submitAdd();}});
+/* drag a link from another tab / the address bar anywhere onto the open add row */
+libPanel.addEventListener('dragover',e=>{
+  if(addRow.hidden)return;
+  e.preventDefault(); addRow.classList.add('dragover');
+});
+libPanel.addEventListener('dragleave',e=>{
+  if(!libPanel.contains(e.relatedTarget))addRow.classList.remove('dragover');
+});
+libPanel.addEventListener('drop',e=>{
+  if(addRow.hidden)return;
+  e.preventDefault(); addRow.classList.remove('dragover');
+  if(e.dataTransfer.files&&e.dataTransfer.files.length){
+    setAddMsg('That\u2019s a file — drop a link here, or paste the tab in the editor.',true);
+    return;
+  }
+  const link=firstUrl(e.dataTransfer.getData('text/uri-list')||e.dataTransfer.getData('text/plain'));
+  if(!link){setAddMsg('No link found in that drop.',true);return;}
+  addUrl.value=link;
+  submitAdd();
+});
 
 function libRow(song){
   const row=el('div','lib-row');
@@ -1476,7 +1584,7 @@ function refreshLib(){
   }).then(songs=>{
     songs.sort((a,b)=>(b.saved||0)-(a.saved||0));
     if(!songs.length){
-      libList.innerHTML='<div class="lib-empty">Nothing saved yet.<br>Paste a tab, render it, then come back and hit <b>Save current song</b>.</div>';
+      libList.innerHTML='<div class="lib-empty">Nothing saved yet.<br>Hit <b>+ Add from link</b> to import a tab page, or paste a tab, render it, then come back and <b>Save current song</b>.</div>';
       return;
     }
     songs.forEach(s=>libList.append(libRow(s)));
@@ -1502,13 +1610,17 @@ function renderUnlock(){
   inp.addEventListener('keydown',e=>{if(e.key==='Enter')unlock();});
   inp.focus();
 }
-/* saving the same song twice updates it: by loaded id, else by identical text */
-$('#libSave').addEventListener('click',()=>{
-  if(!state.doc)return;
-  const meta={
+/* title/artist for the current chart, from its Song title:/Composition: lines */
+function songMeta(){
+  return {
     title:metaVal(state.doc,['song title','title'])||'Untitled chart',
     artist:metaVal(state.doc,['composition','composer','artist','by'])||''
   };
+}
+/* saving the same song twice updates it: by loaded id, else by identical text */
+$('#libSave').addEventListener('click',()=>{
+  if(!state.doc)return;
+  const meta=songMeta();
   dbAll().then(songs=>{
     const hit=songs.find(x=>x.id===state.libId)||songs.find(x=>x.raw===state.raw);
     const rec=hit||{};
@@ -1548,7 +1660,7 @@ $('#shareBtn').addEventListener('click',()=>{
 /* global keys */
 document.addEventListener('keydown',e=>{
   if(!editor.hidden)return;
-  if(!libPanel.hidden){ if(e.key==='Escape')closeLibrary(); return; }
+  if(!libPanel.hidden){ if(e.key==='Escape'){ if(!addRow.hidden)closeAdd(); else closeLibrary(); } return; }
   const tag=(e.target.tagName||'').toLowerCase();
   if(tag==='textarea'||tag==='input')return;
   if(e.key===' '){e.preventDefault();setPlaying(!state.playing);}
@@ -1579,7 +1691,9 @@ function setDoc(raw){
   $('#shareBtn').innerHTML=ICONS.share;
   $('#printBtn').innerHTML=ICONS.print;
   $('#edClose').innerHTML=ICONS.close;
+  $('#addBtn').innerHTML=ICONS.plus;
   $('#libBtn').innerHTML=ICONS.lib;
+  $('#libAdd').innerHTML=ICONS.plus+'Add from link';
   $('#libClose').innerHTML=ICONS.close;
 
   /* prefs */
